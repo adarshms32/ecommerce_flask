@@ -1,4 +1,4 @@
-from flask import Flask, render_template, request, redirect, url_for, session
+from flask import Flask, render_template, request, redirect, url_for, session, jsonify
 from flask_sqlalchemy import SQLAlchemy
 
 app = Flask(__name__)
@@ -76,5 +76,26 @@ def clear_cart():
     session.pop("cart", None)
     return redirect(url_for("view_cart"))
 
+
+# Stage 6A: Your first JSON API endpoint
+@app.route("/api/products")
+def api_products():
+    products = Product.query.all()
+
+    # Convert database rows into a clean list of Python dictionaries
+    product_list = []
+    for p in products:
+        product_list.append({
+            "id": p.id,
+            "name": p.name,
+            "price_inr": p.price,
+            "stock": p.stock
+        })
+
+    return jsonify({
+        "status": "success",
+        "total_items": len(product_list),
+        "products": product_list
+    })
 if __name__ == "__main__":
     app.run(debug=True)
