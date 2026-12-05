@@ -7,6 +7,7 @@
         body { font-family: Arial, sans-serif; margin: 40px; background: #f4f4f9; }
         table { width: 60%; border-collapse: collapse; background: white; box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
         th, td { padding: 12px; border-bottom: 1px solid #ddd; text-align: left; }
+        .pay-btn { background: #3399cc; color: white; border: none; padding: 12px 24px; font-size: 16px; border-radius: 5px; cursor: pointer; }
     </style>
 </head>
 <body>
@@ -32,7 +33,43 @@
     </table>
 
     <h3>Grand Total: ₹{{ grand_total }}</h3>
+
+    <button id="rzp-button" class="pay-btn">Pay ₹{{ grand_total }} with Razorpay</button>
     <p><a href="/clear_cart">Clear Cart</a></p>
+
+    <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+    <script>
+        var options = {
+            "key": "{{ razorpay_key_id }}",
+            "amount": "{{ grand_total * 100 }}",
+            "currency": "INR",
+            "name": "My Mini Shop",
+            "description": "Test Order Payment",
+            "order_id": "{{ razorpay_order_id }}",
+            "handler": function (response) {
+                fetch("/payment_success", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(response)
+                })
+                .then(res => res.json())
+                .then(data => {
+                    if (data.status === "verified") {
+                        alert("Payment Verified! Payment ID: " + response.razorpay_payment_id);
+                        window.location.href = "/";
+                    } else {
+                        alert("Payment verification failed!");
+                    }
+                });
+            },
+            "theme": { "color": "#3399cc" }
+        };
+        var rzp = new Razorpay(options);
+        document.getElementById("rzp-button").onclick = function (e) {
+            rzp.open();
+            e.preventDefault();
+        }
+    </script>
     {% else %}
     <p>Your cart is empty.</p>
     {% endif %}

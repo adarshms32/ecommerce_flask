@@ -1,12 +1,21 @@
+import os
+import razorpay
+from dotenv import load_dotenv
 from flask import Flask, render_template, request, redirect, url_for, session, jsonify
 from flask_sqlalchemy import SQLAlchemy
 
+load_dotenv()
+
 app = Flask(__name__)
-app.secret_key = "my_super_secret_key"  # Required for Flask sessions to work
+app.secret_key = "my_super_secret_key"
 app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///store.db"
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
 
 db = SQLAlchemy(app)
+
+RAZORPAY_KEY_ID = os.getenv("RAZORPAY_KEY_ID")
+RAZORPAY_KEY_SECRET = os.getenv("RAZORPAY_KEY_SECRET")
+razorpay_client = razorpay.Client(auth=(RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET))
 
 class Product(db.Model):
     id = db.Column(db.Integer, primary_key=True)
@@ -55,6 +64,20 @@ def add_to_cart(product_id):
     return redirect(url_for("home"))
 
 # NEW: View the shopping cart and calculate total price
+''''@app.route("/cart")
+def view_cart():
+    cart = session.get("cart", {})
+    cart_items = []
+    grand_total = 0
+
+    for pid, qty in cart.items():
+        product = Product.query.get(int(pid))
+        if product:
+            subtotal = product.price * qty
+            grand_total += subtotal
+            cart_items.append({"product": product, "qty": qty, "subtotal": subtotal})
+
+    return render_template("cart.html", cart_items=cart_items, grand_total=grand_total)'''
 @app.route("/cart")
 def view_cart():
     cart = session.get("cart", {})
@@ -68,8 +91,49 @@ def view_cart():
             grand_total += subtotal
             cart_items.append({"product": product, "qty": qty, "subtotal": subtotal})
 
-    return render_template("cart.html", cart_items=cart_items, grand_total=grand_total)
+    razorpay_order_id = None
+    if grand_total > 0 and RAZORPAY_KEY_ID:
+        order_data = {
+            "amount": grand_total * 100,  # Razorpay expects amount in paise
+            "currency": "INR",
+            "payment_capture": 1
+        }
+        razorpay_order = razorpay_client.order.create(data=order_data)
+        razorpay_order_id = razorpay_order["id"]
 
+    return render_template(
+        "cart.html",
+        cart_items=cart_items,
+        grand_total=grand_total,
+        razorpay_key_id=RAZORPAY_KEY_ID,
+        razorpay_order_id=razorpay_order_id
+    )
+
+@app.route("/payment_success", methods=["POST"])
+def payment_success():
+    data = request.get_json()
+    try:
+        # 1. Verify cryptographic signature from Razorpay
+        razorpay_client.utility.verify_payment_signature({
+            "razorpay_order_id": data["razorpay_order_id"],
+            "razorpay_payment_id": data["razorpay_payment_id"],
+            "razorpay_signature": data["razorpay_signature"]
+        })
+
+        # 2. Deduct purchased stock in SQLite
+        cart = session.get("cart", {})
+        for pid, qty in cart.items():
+            product = Product.query.get(int(pid))
+            if product and product.stock >= qty:
+                product.stock -= qty
+        db.session.commit()
+
+        # 3. Clear the shopping cart
+        session.pop("cart", None)
+        return jsonify({"status": "verified"})
+
+    except razorpay.errors.SignatureVerificationError:
+        return jsonify({"status": "failed"}), 400
 # NEW: Empty the cart
 @app.route("/clear_cart")
 def clear_cart():
